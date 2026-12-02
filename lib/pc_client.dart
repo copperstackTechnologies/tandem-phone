@@ -12,7 +12,7 @@ import 'models.dart';
 /// "AA:BB:.." (Node) and "aabb.." (Dart) compare equal after this.
 String normFp(String s) => s.replaceAll(':', '').toLowerCase();
 
-enum PcFailure { unreachable, certMismatch, unauthorized, rejected, cancelled }
+enum PcFailure { unreachable, certMismatch, unauthorized, rejected, unsupported, cancelled }
 
 class PcException implements Exception {
   PcException(this.kind, this.message);
@@ -68,6 +68,7 @@ Response<dynamic> _check(Response<dynamic> r) {
     throw PcException(PcFailure.rejected, 'The pairing code expired or was already used. Show a new code on your PC.');
   }
   if (code == 413) throw PcException(PcFailure.rejected, 'The PC rejected the file because it is too large.');
+  if (code == 404) throw PcException(PcFailure.unsupported, 'This desktop version does not support the requested transfer endpoint.');
   final d = r.data;
   final msg = d is Map && d['error'] is String ? d['error'] as String : 'PC returned error $code';
   throw PcException(PcFailure.rejected, msg);
@@ -263,13 +264,20 @@ class PcClient {
   }) async {
     final file = File(path);
     final total = await file.length();
-    final init = _check(await _call(() => _dio.post('/upload/init', data: {
-      'transferId': transferId,
-      'name': name,
-      'size': total,
-      'temporary': temporary,
-      if (relativePath != null) 'relativePath': relativePath,
-    }, cancelToken: cancel)));
+    final Response<dynamic> init;
+    try {
+      init = _check(await _call(() => _dio.post('/upload/init', data: {
+        'transferId': transferId,
+        'name': name,
+        'size': total,
+        'temporary': temporary,
+        if (relativePath != null) 'relativePath': relativePath,
+      }, cancelToken: cancel)));
+    } on PcException catch (error) {
+      if (error.kind != PcFailure.unsupported) rethrow;
+      await _uploadLegacy(path, name, onProgress: onProgress, cancel: cancel);
+      return;
+    }
     var offset = ((init.data as Map)['offset'] as num?)?.toInt() ?? 0;
     const chunkSize = 4 * 1024 * 1024;
     while (offset < total) {
@@ -289,6 +297,23 @@ class PcClient {
     _check(await _call(() => _dio.post('/upload/$transferId/complete', data: {
       if (duplicateAction != null) 'duplicateAction': duplicateAction,
     }, cancelToken: cancel)));
+  }
+
+  Future<void> _uploadLegacy(
+    String path,
+    String name, {
+    void Function(int sent, int total)? onProgress,
+    CancelToken? cancel,
+  }) async {
+    final form = FormData.fromMap({
+      'file': await MultipartFile.fromFile(path, filename: name),
+    });
+    _check(await _call(() => _dio.post(
+          '/upload',
+          data: form,
+          onSendProgress: onProgress,
+          cancelToken: cancel,
+        )));
   }
 
   Future<List<Map<String, dynamic>>> getPhoneInbox() async {
