@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 
 import '../app_scope.dart';
 import '../models.dart';
+import '../theme.dart';
+import '../widgets/bento.dart';
 
 class LauncherScreen extends StatefulWidget {
   const LauncherScreen({super.key});
@@ -106,122 +108,168 @@ class _LauncherScreenState extends State<LauncherScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context);
+    final b = Bento.of(context);
+    final pc = AppScope.of(context).pairing?.pcName;
+    const macroColors = [Bento.peri, Bento.mint, Bento.butter];
+    const appColors = [Bento.peri, null, Bento.mint, null, null, Bento.butter, null, null];
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Apps & Macros'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Refresh',
-            onPressed: _load,
-          ),
-        ],
-      ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: _load,
-              child: ListView(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                children: [
-                  if (_error != null) ...[
-                    Card(
-                      color: t.colorScheme.errorContainer,
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Text(_error!, style: TextStyle(color: t.colorScheme.onErrorContainer)),
+    Widget macroTile(MacroItem m, Color color, {bool wide = false}) => BentoTile(
+          color: color,
+          radius: wide ? 32 : 28,
+          height: wide ? 110 : 96,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          onTap: () => _runMacro(m),
+          tooltip: m.items.isEmpty ? m.name : m.items.join(', '),
+          child: wide
+              ? Row(
+                  children: [
+                    Container(
+                      width: 56,
+                      height: 56,
+                      decoration: const BoxDecoration(color: Bento.knob, shape: BoxShape.circle),
+                      child: Icon(_iconFor(m.icon, 'macro'), color: color),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(m.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Bento.onAccent, fontWeight: FontWeight.w800, fontSize: 22)),
+                          if (m.items.isNotEmpty)
+                            Text(m.items.join(', '), maxLines: 1, overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: Bento.onAccent, fontWeight: FontWeight.w700, fontSize: 13)),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 12),
                   ],
-                  // One-Tap Macros Section
-                  if (_macros.isNotEmpty) ...[
-                    Row(
-                      children: [
-                        Icon(Icons.bolt, color: t.colorScheme.primary),
-                        const SizedBox(width: 8),
-                        Text('One-Tap Macros', style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      children: _macros.map((m) {
-                        return FilledButton.tonalIcon(
-                          style: FilledButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                          ),
-                          onPressed: () => _runMacro(m),
-                          icon: Icon(_iconFor(m.icon, 'macro')),
-                          label: Text(m.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(height: 20),
-                    const Divider(),
-                    const SizedBox(height: 10),
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Icon(_iconFor(m.icon, 'macro'), color: Bento.onAccent),
+                    Text(m.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Bento.onAccent, fontWeight: FontWeight.w800, fontSize: 15)),
                   ],
+                ),
+        );
 
-                  // Approved Apps & Shortcuts Section
+    final rest = _macros.skip(1).toList();
+
+    return SafeArea(
+      bottom: false,
+      child: RefreshIndicator(
+        onRefresh: _load,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, kNavClearance),
+          children: [
+            ScreenHeader(
+              eyebrow: pc == null ? 'Launch on your PC' : 'Launch on $pc',
+              title: 'Apps',
+              actions: [
+                RoundIconButton(icon: Icons.refresh_rounded, tooltip: 'Refresh', background: b.tile, onPressed: _load),
+              ],
+            ),
+            const SizedBox(height: 16),
+            if (_loading)
+              const Padding(padding: EdgeInsets.all(48), child: Center(child: CircularProgressIndicator()))
+            else ...[
+              if (_error != null) ...[
+                BentoTile(
+                  color: b.dangerBg,
+                  child: Text(_error!, style: TextStyle(color: b.danger, fontWeight: FontWeight.w600)),
+                ),
+                const SizedBox(height: 12),
+              ],
+              if (_macros.isNotEmpty) ...[
+                macroTile(_macros.first, Bento.coral, wide: true),
+                const SizedBox(height: 10),
+                for (var i = 0; i < rest.length; i += 2) ...[
                   Row(
                     children: [
-                      Icon(Icons.rocket_launch_outlined, color: t.colorScheme.primary),
-                      const SizedBox(width: 8),
-                      Text('Approved Launchers', style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+                      Expanded(child: macroTile(rest[i], macroColors[i % 3])),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: i + 1 < rest.length ? macroTile(rest[i + 1], macroColors[(i + 1) % 3]) : const SizedBox.shrink(),
+                      ),
                     ],
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Apps, files, and folders approved on your PC.',
-                    style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant),
+                  const SizedBox(height: 10),
+                ],
+                const SizedBox(height: 10),
+              ],
+              SectionTitle(
+                'All apps',
+                trailing: Text('${_launchers.length} approved', style: TextStyle(color: b.muted, fontSize: 13)),
+              ),
+              const SizedBox(height: 12),
+              if (_launchers.isEmpty)
+                BentoTile(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    children: [
+                      Icon(Icons.apps_outage_outlined, size: 44, color: b.muted),
+                      const SizedBox(height: 12),
+                      const Text('No approved apps or files yet.', style: TextStyle(fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 4),
+                      Text(
+                        'On your PC, open Tandem Settings to add apps or folders your phone can launch.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: b.muted, fontSize: 13),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 12),
-
-                  if (_launchers.isEmpty)
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Column(
-                          children: [
-                            Icon(Icons.apps_outage_outlined, size: 48, color: t.colorScheme.outline),
-                            const SizedBox(height: 12),
-                            const Text(
-                              'No approved apps or files yet.',
-                              style: TextStyle(fontWeight: FontWeight.bold),
+                )
+              else
+                GridView.count(
+                  crossAxisCount: 4,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  mainAxisSpacing: 14,
+                  crossAxisSpacing: 8,
+                  childAspectRatio: 0.78,
+                  children: [
+                    for (final (i, l) in _launchers.indexed)
+                      Tooltip(
+                        message: l.path,
+                        child: Semantics(
+                          button: true,
+                          label: 'Launch ${l.name}',
+                          excludeSemantics: true,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(22),
+                            onTap: () => _runLauncher(l),
+                            child: Column(
+                              children: [
+                                Container(
+                                  width: 62,
+                                  height: 62,
+                                  decoration: BoxDecoration(
+                                    color: appColors[i % appColors.length] ?? b.tile,
+                                    borderRadius: BorderRadius.circular(22),
+                                    boxShadow: appColors[i % appColors.length] == null ? b.shadows : const [],
+                                  ),
+                                  child: Icon(
+                                    _iconFor(l.icon, l.type),
+                                    color: appColors[i % appColors.length] == null ? b.text : Bento.onAccent,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(l.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                              ],
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'On your PC, open Tandem Settings to add apps or folders your phone can launch.',
-                              textAlign: TextAlign.center,
-                              style: t.textTheme.bodySmall,
-                            ),
-                          ],
+                          ),
                         ),
                       ),
-                    )
-                  else
-                    ..._launchers.map((l) {
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        child: ListTile(
-                          leading: CircleAvatar(
-                            backgroundColor: t.colorScheme.primaryContainer,
-                            foregroundColor: t.colorScheme.onPrimaryContainer,
-                            child: Icon(_iconFor(l.icon, l.type)),
-                          ),
-                          title: Text(l.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                          subtitle: Text(l.path, maxLines: 1, overflow: TextOverflow.ellipsis),
-                          trailing: const Icon(Icons.play_circle_outline),
-                          onTap: () => _runLauncher(l),
-                        ),
-                      );
-                    }),
-                ],
-              ),
-            ),
+                  ],
+                ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

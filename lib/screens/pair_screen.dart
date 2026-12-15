@@ -4,6 +4,8 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../app_scope.dart';
 import '../models.dart';
 import '../pc_client.dart';
+import '../theme.dart';
+import '../widgets/bento.dart';
 
 /// Scans the QR code shown by the desktop app and pairs with that PC.
 class PairScreen extends StatefulWidget {
@@ -59,74 +61,159 @@ class _PairScreenState extends State<PairScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context);
+    final b = Bento.of(context);
+    final t = Theme.of(context).textTheme;
+    final canPop = Navigator.of(context).canPop();
+    const steps = [
+      (n: '1', text: 'Same Wi-Fi on both', color: Bento.peri),
+      (n: '2', text: 'Open Tandem on PC', color: Bento.mint),
+      (n: '3', text: 'Scan its QR code', color: Bento.butter),
+    ];
+
     return Scaffold(
-      appBar: Navigator.of(context).canPop() ? AppBar(title: const Text('Pair with your PC')) : null,
+      appBar: canPop ? AppBar() : null,
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (!Navigator.of(context).canPop()) ...[
-                Row(
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: Image.asset('assets/logo.png', width: 36, height: 36),
-                    ),
-                    const SizedBox(width: 12),
-                    Text('Pair with your PC', style: t.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
-                  ],
+        top: !canPop,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          children: [
+            Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.asset('assets/logo.png', width: 28, height: 28),
                 ),
+                const SizedBox(width: 8),
+                const Text('Tandem', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
               ],
-              const SizedBox(height: 8),
-              Text('Open Tandem on your computer and scan the QR code it shows.',
-                  style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
-              const SizedBox(height: 24),
-              Center(
-                child: Container(
-                  width: 280,
-                  height: 280,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: t.colorScheme.primary, width: 3),
+            ),
+            const SizedBox(height: 18),
+            Text.rich(
+              TextSpan(
+                children: [
+                  const TextSpan(text: 'Scan to\n'),
+                  TextSpan(text: 'pair.', // A deeper coral on the light ground keeps the large text readable.
+                    style: TextStyle(
+                      color: Theme.of(context).brightness == Brightness.light ? const Color(0xFFD9481C) : Bento.coral,
+                    ),
                   ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(17),
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        MobileScanner(
-                          controller: _controller,
-                          onDetect: _onDetect,
-                          errorBuilder: (context, error) => Center(
-                            child: Padding(
-                              padding: const EdgeInsets.all(16),
-                              child: Text(
-                                'Tandem needs camera access to scan the code. Allow it in your phone settings, then come back.',
-                                textAlign: TextAlign.center,
-                                style: t.textTheme.bodyMedium,
-                              ),
-                            ),
+                ],
+              ),
+              style: t.headlineLarge?.copyWith(fontSize: 48, height: 1, letterSpacing: -2),
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              height: 330,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(40),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    const ColoredBox(color: Color(0xFF16161C)),
+                    MobileScanner(
+                      controller: _controller,
+                      onDetect: _onDetect,
+                      errorBuilder: (context, error) => const Center(
+                        child: Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Text(
+                            'Tandem needs camera access to scan the code. Allow it in your phone settings, then come back.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Color(0xFFF2F2F5)),
                           ),
                         ),
-                        if (_busy) const ColoredBox(color: Colors.black54, child: Center(child: CircularProgressIndicator())),
-                      ],
+                      ),
                     ),
-                  ),
+                    IgnorePointer(
+                      child: Center(
+                        child: Container(
+                          width: 200,
+                          height: 200,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(36),
+                            border: Border.all(color: Bento.coral, width: 3),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: 16,
+                      right: 16,
+                      bottom: 16,
+                      child: Container(
+                        height: 44,
+                        decoration: BoxDecoration(color: b.tileAlt, borderRadius: BorderRadius.circular(22)),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            StatusDot(_busy ? Bento.butter : Bento.mint),
+                            const SizedBox(width: 8),
+                            Text(
+                              _busy ? 'Pairing…' : 'Looking for a Tandem code…',
+                              style: TextStyle(color: b.text, fontWeight: FontWeight.w700, fontSize: 13),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (_busy) const ColoredBox(color: Colors.black38, child: Center(child: CircularProgressIndicator())),
+                  ],
                 ),
               ),
-              const SizedBox(height: 20),
-              if (_error != null)
-                Text(_error!, style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.error), semanticsLabel: 'Error: $_error'),
-              const Spacer(),
-              Center(
-                child: Text('Phone and PC must be on the same Wi-Fi.',
-                    style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 14),
+              BentoTile(
+                color: b.dangerBg,
+                child: Text(
+                  _error!,
+                  style: TextStyle(color: b.danger, fontWeight: FontWeight.w600),
+                  semanticsLabel: 'Error: $_error',
+                ),
               ),
             ],
-          ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                for (final (i, step) in steps.indexed) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  Expanded(
+                    child: BentoTile(
+                      color: step.color,
+                      radius: 24,
+                      height: 104,
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(step.n, style: const TextStyle(color: Bento.onAccent, fontWeight: FontWeight.w800, fontSize: 22)),
+                          Text(
+                            step.text,
+                            style: const TextStyle(color: Bento.onAccent, fontWeight: FontWeight.w700, fontSize: 12, height: 1.3),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 20),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.lock_outline_rounded, size: 16, color: b.muted),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    'Direct and encrypted · no cloud, no account',
+                    style: TextStyle(color: b.muted, fontSize: 13),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );

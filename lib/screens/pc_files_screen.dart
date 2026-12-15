@@ -6,7 +6,9 @@ import 'package:flutter/services.dart';
 
 import '../app_scope.dart';
 import '../models.dart';
+import '../theme.dart';
 import '../util.dart';
+import '../widgets/bento.dart';
 
 class PcFilesScreen extends StatefulWidget {
   const PcFilesScreen({super.key});
@@ -133,10 +135,6 @@ class _PcFilesScreenState extends State<PcFilesScreen> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
       builder: (ctx) => _AudioPlayerModal(
         folderId: folder.id,
         entry: entry,
@@ -252,223 +250,250 @@ class _PcFilesScreenState extends State<PcFilesScreen> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final t = Theme.of(context);
+  void _openDir(RemoteFileEntry e) {
+    setState(() {
+      _currentSubpath = _currentSubpath.isEmpty ? e.name : '$_currentSubpath/${e.name}';
+    });
+    _browseCurrent();
+  }
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Browse PC Files'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Refresh folders & files',
-            onPressed: _loadFolders,
+  /// Opens, views, plays or downloads an entry, as a tap on its card does.
+  void _activate(RemoteFileEntry e) {
+    if (e.isDirectory) {
+      _openDir(e);
+    } else if (_isImage(e.ext)) {
+      _viewImage(e);
+    } else if (_isAudio(e.ext)) {
+      _playAudio(e);
+    } else {
+      _downloadFile(e);
+    }
+  }
+
+  Widget _entryCard(Bento b, RemoteFileEntry e) {
+    final isImg = !e.isDirectory && _isImage(e.ext);
+    final isAud = !e.isDirectory && _isAudio(e.ext);
+    final (Color tint, IconData icon) = e.isDirectory
+        ? (Bento.butter, Icons.folder_rounded)
+        : isImg
+            ? (Bento.mint, Icons.image_rounded)
+            : isAud
+                ? (Bento.peri, Icons.music_note_rounded)
+                : (Bento.rose, _iconForExt(e.ext));
+    final meta = e.isDirectory
+        ? 'Folder'
+        : '${fmtSize(e.size)}${isImg ? ' · tap to view' : isAud ? ' · tap to play' : ''}';
+
+    return BentoTile(
+      radius: 26,
+      padding: const EdgeInsets.all(12),
+      onTap: () => _activate(e),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(color: tint, borderRadius: BorderRadius.circular(16)),
+                child: Icon(icon, color: Bento.onAccent, size: 22),
+              ),
+              const Spacer(),
+              e.isDirectory
+                  ? RoundIconButton(icon: Icons.chevron_right_rounded, tooltip: 'Open ${e.name}', size: 36, iconSize: 18, onPressed: () => _openDir(e))
+                  : RoundIconButton(icon: Icons.download_rounded, tooltip: 'Save ${e.name} to phone', size: 36, iconSize: 18, onPressed: () => _downloadFile(e)),
+            ],
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(e.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+              Text(meta, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: b.muted, fontSize: 12)),
+            ],
           ),
         ],
       ),
-      body: Column(
-        children: [
-          // Folder Selector Dropdown / Bar
-          if (_folders.isNotEmpty)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              color: t.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-              child: Row(
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final b = Bento.of(context);
+    final crumbs = _currentSubpath.isEmpty ? <String>[] : _currentSubpath.split('/');
+
+    return SafeArea(
+      bottom: false,
+      child: RefreshIndicator(
+        onRefresh: _selectedFolder == null ? _loadFolders : _browseCurrent,
+        child: CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+              sliver: SliverList.list(
                 children: [
-                  const Icon(Icons.folder_shared, size: 20),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<ApprovedFolder>(
-                        value: _selectedFolder,
-                        isExpanded: true,
-                        items: _folders.map((f) {
-                          return DropdownMenuItem<ApprovedFolder>(
-                            value: f,
-                            child: Row(
-                              children: [
-                                Text(f.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    f.path,
-                                    style: TextStyle(fontSize: 12, color: t.colorScheme.outline),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        }).toList(),
-                        onChanged: (newFolder) {
-                          if (newFolder != null) {
+                  ScreenHeader(
+                    title: 'PC files',
+                    eyebrow: AppScope.of(context).pairing?.pcName,
+                    actions: [
+                      RoundIconButton(
+                        icon: Icons.refresh_rounded,
+                        tooltip: 'Refresh folders and files',
+                        background: b.tile,
+                        onPressed: _loadFolders,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                ],
+              ),
+            ),
+            if (_folders.isNotEmpty)
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height: 44,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    itemCount: _folders.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 8),
+                    itemBuilder: (_, i) {
+                      final f = _folders[i];
+                      return Tooltip(
+                        message: f.path,
+                        child: PillChip(
+                          label: f.name,
+                          selected: f.id == _selectedFolder?.id,
+                          onTap: () {
                             setState(() {
-                              _selectedFolder = newFolder;
+                              _selectedFolder = f;
                               _currentSubpath = '';
                             });
                             _browseCurrent();
-                          }
-                        },
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-          // Subpath Navigation Breadcrumb Bar
-          if (_currentSubpath.isNotEmpty)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              alignment: Alignment.centerLeft,
-              child: Row(
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.arrow_upward, size: 20),
-                    tooltip: 'Up one level',
-                    onPressed: _navigateUp,
-                  ),
-                  Expanded(
-                    child: Text(
-                      '/${_currentSubpath.replaceAll('/', ' / ')}',
-                      style: t.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.bold),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-          // Active Download Progress Indicator
-          if (_downloadingFile != null)
-            Container(
-              padding: const EdgeInsets.all(12),
-              color: t.colorScheme.primaryContainer,
-              child: Row(
-                children: [
-                  const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Downloading $_downloadingFile…', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                        const SizedBox(height: 4),
-                        LinearProgressIndicator(value: _downloadProgress > 0 ? _downloadProgress : null),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-          // Directory Content List
-          Expanded(
-            child: _loading
-                ? const Center(child: CircularProgressIndicator())
-                : _entries.isEmpty
-                    ? Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.folder_open, size: 64, color: t.colorScheme.outline),
-                            const SizedBox(height: 12),
-                            Text(
-                              _folders.isEmpty ? 'No approved folders found on PC.' : 'Folder is empty.',
-                              style: const TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                            if (_error != null) ...[
-                              const SizedBox(height: 8),
-                              Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 32),
-                                child: Text(_error!, style: TextStyle(color: t.colorScheme.error, fontSize: 12), textAlign: TextAlign.center),
-                              ),
-                            ],
-                          ],
-                        ),
-                      )
-                    : RefreshIndicator(
-                        onRefresh: _browseCurrent,
-                        child: ListView.separated(
-                          itemCount: _entries.length,
-                          separatorBuilder: (_, _) => const Divider(height: 1),
-                          itemBuilder: (ctx, i) {
-                            final e = _entries[i];
-                            if (e.isDirectory) {
-                              return ListTile(
-                                leading: const CircleAvatar(
-                                  child: Icon(Icons.folder),
-                                ),
-                                title: Text(e.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                                trailing: const Icon(Icons.chevron_right),
-                                onTap: () {
-                                  setState(() {
-                                    _currentSubpath = _currentSubpath.isEmpty ? e.name : '$_currentSubpath/${e.name}';
-                                  });
-                                  _browseCurrent();
-                                },
-                              );
-                            }
-
-                            final isImg = _isImage(e.ext);
-                            final isAud = _isAudio(e.ext);
-
-                            return ListTile(
-                              leading: CircleAvatar(
-                                backgroundColor: isImg
-                                    ? t.colorScheme.primaryContainer
-                                    : isAud
-                                        ? t.colorScheme.tertiaryContainer
-                                        : t.colorScheme.secondaryContainer,
-                                foregroundColor: isImg
-                                    ? t.colorScheme.onPrimaryContainer
-                                    : isAud
-                                        ? t.colorScheme.onTertiaryContainer
-                                        : t.colorScheme.onSecondaryContainer,
-                                child: Icon(isImg ? Icons.image : isAud ? Icons.music_note : _iconForExt(e.ext)),
-                              ),
-                              title: Text(e.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                              subtitle: Text(
-                                '${fmtSize(e.size)}${isImg ? ' · Tap to view' : isAud ? ' · Tap to play' : ''}',
-                              ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (isImg)
-                                    IconButton(
-                                      icon: const Icon(Icons.visibility_outlined),
-                                      tooltip: 'View image',
-                                      onPressed: () => _viewImage(e),
-                                    )
-                                  else if (isAud)
-                                    IconButton(
-                                      icon: Icon(Icons.play_circle_outline, color: t.colorScheme.primary),
-                                      tooltip: 'Play audio',
-                                      onPressed: () => _playAudio(e),
-                                    ),
-                                  IconButton(
-                                    icon: const Icon(Icons.download),
-                                    tooltip: 'Pull to phone',
-                                    onPressed: () => _downloadFile(e),
-                                  ),
-                                ],
-                              ),
-                              onTap: () {
-                                if (isImg) {
-                                  _viewImage(e);
-                                } else if (isAud) {
-                                  _playAudio(e);
-                                } else {
-                                  _downloadFile(e);
-                                }
-                              },
-                            );
                           },
                         ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+              sliver: SliverList.list(
+                children: [
+                  if (_selectedFolder != null)
+                    Row(
+                      children: [
+                        if (crumbs.isNotEmpty) ...[
+                          RoundIconButton(
+                            icon: Icons.arrow_upward_rounded,
+                            tooltip: 'Up one level',
+                            size: 36,
+                            iconSize: 18,
+                            background: b.tile,
+                            onPressed: _navigateUp,
+                          ),
+                          const SizedBox(width: 10),
+                        ],
+                        Expanded(
+                          child: Text.rich(
+                            TextSpan(
+                              children: [
+                                for (final (i, part) in [_selectedFolder!.name, ...crumbs].indexed)
+                                  TextSpan(
+                                    text: i == 0 ? part : ' › $part',
+                                    style: TextStyle(
+                                      color: i == crumbs.length ? b.text : b.muted,
+                                      fontWeight: i == crumbs.length ? FontWeight.w800 : FontWeight.w600,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                        ),
+                      ],
+                    ),
+                  if (_downloadingFile != null) ...[
+                    const SizedBox(height: 10),
+                    BentoTile(
+                      color: Bento.peri,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Saving $_downloadingFile to phone…',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Bento.onAccent, fontWeight: FontWeight.w800, fontSize: 13),
+                          ),
+                          const SizedBox(height: 8),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(4),
+                            child: LinearProgressIndicator(
+                              value: _downloadProgress > 0 ? _downloadProgress : null,
+                              minHeight: 6,
+                              color: Bento.knob,
+                              backgroundColor: Colors.white.withValues(alpha: 0.5),
+                            ),
+                          ),
+                        ],
                       ),
-          ),
-        ],
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                ],
+              ),
+            ),
+            if (_loading)
+              const SliverFillRemaining(hasScrollBody: false, child: Center(child: CircularProgressIndicator()))
+            else if (_entries.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(32, 24, 32, kNavClearance),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        width: 72,
+                        height: 72,
+                        decoration: const BoxDecoration(color: Bento.butter, shape: BoxShape.circle),
+                        child: const Icon(Icons.folder_open_rounded, size: 34, color: Bento.onAccent),
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        _folders.isEmpty ? 'No approved folders found on PC.' : 'Folder is empty.',
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      if (_error != null) ...[
+                        const SizedBox(height: 8),
+                        Text(_error!, style: TextStyle(color: b.danger, fontSize: 12), textAlign: TextAlign.center),
+                      ],
+                    ],
+                  ),
+                ),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, kNavClearance),
+                sliver: SliverGrid.builder(
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    mainAxisSpacing: 10,
+                    crossAxisSpacing: 10,
+                    mainAxisExtent: 128,
+                  ),
+                  itemCount: _entries.length,
+                  itemBuilder: (_, i) => _entryCard(b, _entries[i]),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -690,10 +715,11 @@ class _AudioPlayerModalState extends State<_AudioPlayerModal> {
             ),
 
             // Music Artwork / Icon
-            CircleAvatar(
-              radius: 36,
-              backgroundColor: t.colorScheme.primaryContainer,
-              child: Icon(Icons.music_note, size: 40, color: t.colorScheme.primary),
+            Container(
+              width: 88,
+              height: 88,
+              decoration: BoxDecoration(color: Bento.peri, borderRadius: BorderRadius.circular(28)),
+              child: const Icon(Icons.music_note_rounded, size: 40, color: Bento.onAccent),
             ),
             const SizedBox(height: 12),
 

@@ -7,6 +7,7 @@ import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 import '../app_scope.dart';
 import '../app_state.dart';
 import '../models.dart';
+import '../theme.dart';
 import '../util.dart';
 
 /// The "Save to PC" sheet shown when another app shares something to Tandem.
@@ -76,7 +77,6 @@ class _ShareSheetScreenState extends State<ShareSheetScreen> {
   @override
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
-    final t = Theme.of(context);
     final mine = s.items.where((i) => _ids.contains(i.id)).toList();
     final allSent = mine.isNotEmpty && mine.every((i) => i.status == ItemStatus.sent);
     final anyFailed = mine.any((i) => i.status == ItemStatus.failed);
@@ -117,54 +117,131 @@ class _ShareSheetScreenState extends State<ShareSheetScreen> {
             ? mine.map((i) => i.status == ItemStatus.sent ? 1.0 : (s.progress[i.id] ?? 0.0)).reduce((a, b) => a + b) / mine.length
             : null);
 
+    final b = Bento.of(context);
+    final t = Theme.of(context).textTheme;
+    final pct = progress == null ? null : (progress * 100).round();
+    final colors = [Bento.peri, Bento.mint, Bento.butter];
+
     return Material(
       type: MaterialType.transparency,
       child: Align(
         alignment: Alignment.bottomCenter,
-        child: Container(
-          width: double.infinity,
-          decoration: BoxDecoration(
-            color: t.colorScheme.surface,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          child: SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Save to PC', style: t.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 14),
-                  for (final i in mine.take(3))
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Row(children: [
-                        Icon(i.kind == ItemKind.link ? Icons.link : Icons.insert_drive_file_outlined, size: 20),
-                        const SizedBox(width: 8),
-                        Expanded(child: Text(i.name, maxLines: 1, overflow: TextOverflow.ellipsis)),
-                        Text(fmtSize(i.size), style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
-                      ]),
-                    ),
-                  if (mine.length > 3) Text('+ ${mine.length - 3} more', style: t.textTheme.bodySmall),
-                  const SizedBox(height: 10),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: LinearProgressIndicator(value: deferred ? 0.0 : progress, minHeight: 8),
+        child: SafeArea(
+          top: false,
+          minimum: const EdgeInsets.all(8),
+          child: Container(
+            width: double.infinity,
+            decoration: BoxDecoration(color: b.bg, borderRadius: BorderRadius.circular(40)),
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(color: b.tileAlt, borderRadius: BorderRadius.circular(2)),
                   ),
-                  const SizedBox(height: 10),
-                  Text(message, style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
-                  const SizedBox(height: 16),
-                  Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                    if (!allSent && _ready) OutlinedButton(onPressed: () => _cancel(s, mine), child: Text(deferred ? 'Discard' : 'Cancel')),
-                    if (allSent || deferred) ...[
-                      const SizedBox(width: 8),
-                      FilledButton(onPressed: _finish, child: Text(allSent ? 'Done' : 'OK')),
-                    ],
-                  ]),
-                ],
-              ),
+                ),
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    SizedBox(
+                      width: 112,
+                      height: 112,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          CircularProgressIndicator(
+                            value: deferred ? 0.0 : progress,
+                            strokeWidth: 12,
+                            strokeCap: StrokeCap.round,
+                            backgroundColor: b.tileAlt,
+                            color: allSent ? Bento.mint : Bento.coral,
+                          ),
+                          Center(
+                            child: allSent
+                                ? Icon(Icons.check_rounded, size: 40, color: b.mintText)
+                                : Text(
+                                    deferred ? '—' : (pct == null ? '…' : '$pct%'),
+                                    style: t.headlineSmall?.copyWith(fontSize: 26),
+                                  ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 18),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            allSent ? 'Saved to\n${pc ?? 'your PC'}' : 'Send to\n${pc ?? 'your PC'}',
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.headlineSmall?.copyWith(fontSize: 24, height: 1.1),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            '${mine.length} item${mine.length == 1 ? '' : 's'} · ${fmtSize(mine.fold<int>(0, (sum, i) => sum + (i.size ?? 0)))}',
+                            style: TextStyle(color: b.muted, fontSize: 13),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                for (final (n, i) in mine.take(3).indexed)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(color: colors[n % 3], borderRadius: BorderRadius.circular(12)),
+                          child: Icon(
+                            i.kind == ItemKind.link ? Icons.link_rounded : Icons.insert_drive_file_outlined,
+                            size: 18,
+                            color: Bento.onAccent,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(i.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+                        ),
+                        Text(fmtSize(i.size), style: TextStyle(color: b.muted, fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                if (mine.length > 3) Text('+ ${mine.length - 3} more', style: TextStyle(color: b.muted, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 8),
+                Text(message, style: TextStyle(color: b.muted)),
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    if (!allSent && _ready)
+                      Expanded(
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(minimumSize: const Size(0, 56)),
+                          onPressed: () => _cancel(s, mine),
+                          child: Text(deferred ? 'Discard' : 'Cancel'),
+                        ),
+                      ),
+                    if (!allSent && _ready && (allSent || deferred)) const SizedBox(width: 10),
+                    if (allSent || deferred)
+                      Expanded(
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(minimumSize: const Size(0, 56)),
+                          onPressed: _finish,
+                          child: Text(allSent ? 'Done' : 'OK'),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
             ),
           ),
         ),

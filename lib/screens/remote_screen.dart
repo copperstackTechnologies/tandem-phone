@@ -6,7 +6,9 @@ import 'package:flutter/services.dart';
 import '../app_scope.dart';
 import '../app_state.dart';
 import '../models.dart';
+import '../theme.dart';
 import '../util.dart';
+import '../widgets/bento.dart';
 
 class RemoteScreen extends StatefulWidget {
   const RemoteScreen({super.key});
@@ -155,43 +157,88 @@ class _RemoteScreenState extends State<RemoteScreen> {
     state.setRemoteCardOrder(order);
   }
 
-  Widget _buildCardHeader(
-    ThemeData t,
-    String title,
-    IconData icon,
-    int index,
-    int total,
-  ) {
+  /// Section title; shows up/down arrows while reordering.
+  Widget _sectionHeader(String title, int index, int total, {Color? color, Widget? trailing}) {
     return Row(
       children: [
-        Icon(icon, color: t.colorScheme.primary),
-        const SizedBox(width: 8),
         Expanded(
-          child: Text(
-            title,
-            style: t.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.bold,
-            ),
-          ),
+          child: Text(title, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: color)),
         ),
+        ?trailing,
         if (_isReordering) ...[
           IconButton(
-            icon: const Icon(Icons.arrow_upward, size: 20),
-            tooltip: 'Move card up',
+            icon: const Icon(Icons.arrow_upward_rounded, size: 20),
+            color: color,
+            tooltip: 'Move $title up',
             onPressed: index > 0 ? () => _moveCard(index, index - 1) : null,
           ),
           IconButton(
-            icon: const Icon(Icons.arrow_downward, size: 20),
-            tooltip: 'Move card down',
-            onPressed: index < total - 1
-                ? () => _moveCard(index, index + 1)
-                : null,
+            icon: const Icon(Icons.arrow_downward_rounded, size: 20),
+            color: color,
+            tooltip: 'Move $title down',
+            onPressed: index < total - 1 ? () => _moveCard(index, index + 1) : null,
           ),
-          ReorderableDragStartListener(
-            index: index,
-            child: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 4),
-              child: Icon(Icons.drag_handle),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildVitals(Bento b, AppState state) {
+    final status = state.lastStatus;
+    if (status == null) {
+      return BentoTile(
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                state.conn == Conn.unreachable
+                    ? 'PC not found on this network. Tandem keeps searching for the paired PC.'
+                    : 'Checking the selected PC…',
+                style: TextStyle(color: b.muted, fontWeight: FontWeight.w600),
+              ),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(backgroundColor: b.tileAlt),
+              onPressed: _refreshStatus,
+              child: const Text('Check now'),
+            ),
+          ],
+        ),
+      );
+    }
+    final ram = status.ramUsedBytes != null && status.ramTotalBytes != null && status.ramTotalBytes! > 0
+        ? '${(status.ramUsedBytes! * 100 / status.ramTotalBytes!).round()}%'
+        : '—';
+    final vitals = [
+      (label: 'CPU', value: status.cpuPercent == null ? '…' : '${status.cpuPercent!.round()}%', color: b.mintText,
+        detail: status.cpuPercent == null ? 'Measuring' : 'CPU load'),
+      (label: 'RAM', value: ram, color: b.periText,
+        detail: status.ramUsedBytes == null ? 'Not available' : '${fmtSize(status.ramUsedBytes)} of ${fmtSize(status.ramTotalBytes)}'),
+      (label: status.battery.isCharging ? 'Charging' : 'Battery',
+        value: status.battery.hasBattery ? '${status.battery.percent}%' : '—', color: b.mintText,
+        detail: status.battery.hasBattery ? 'Battery' : 'No battery'),
+      (label: 'Disk free', value: fmtSize(status.disk.freeBytes).replaceAll(' ', ''), color: b.butterText,
+        detail: '${fmtSize(status.disk.freeBytes)} free of ${fmtSize(status.disk.totalBytes)}'),
+    ];
+    return Row(
+      children: [
+        for (final (i, v) in vitals.indexed) ...[
+          if (i > 0) const SizedBox(width: 8),
+          Expanded(
+            child: BentoTile(
+              radius: 22,
+              height: 76,
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              tooltip: v.detail,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  FittedBox(child: Text(v.value, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: v.color))),
+                  Text(v.label, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: b.muted)),
+                ],
+              ),
             ),
           ),
         ],
@@ -199,280 +246,317 @@ class _RemoteScreenState extends State<RemoteScreen> {
     );
   }
 
-  Widget _buildPresentationCard(
-    ThemeData t,
-    AppState state,
-    int index,
-    int total,
-  ) {
-    return Card(
-      key: const ValueKey('card_presentation'),
-      elevation: 1,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildCardHeader(
-              t,
-              'Presentation Remote',
-              Icons.slideshow,
-              index,
-              total,
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: SizedBox(
-                    height: 72,
-                    child: FilledButton.tonalIcon(
-                      onPressed: () => _act(
-                        () => state.sendPresentation(PresentationAction.prev),
-                        'Previous slide',
-                      ),
-                      icon: const Icon(Icons.arrow_back, size: 28),
-                      label: const Text(
-                        'Previous',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: SizedBox(
-                    height: 72,
-                    child: FilledButton.icon(
-                      onPressed: () => _act(
-                        () => state.sendPresentation(PresentationAction.next),
-                        'Next slide',
-                      ),
-                      icon: const Icon(Icons.arrow_forward, size: 28),
-                      label: const Text(
-                        'Next',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                TextButton.icon(
-                  onPressed: () => _act(
-                    () => state.sendPresentation(PresentationAction.start),
-                    'Start slideshow (F5)',
-                  ),
-                  icon: const Icon(Icons.play_arrow),
-                  label: const Text('Start (F5)'),
-                ),
-                TextButton.icon(
-                  onPressed: () => _act(
-                    () => state.sendPresentation(PresentationAction.exit),
-                    'Exit presentation (Esc)',
-                  ),
-                  icon: const Icon(Icons.stop),
-                  label: const Text('Exit (Esc)'),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildMediaCard(ThemeData t, AppState state, int index, int total) {
-    return Card(
+  Widget _buildMediaSection(Bento b, AppState state, int index, int total) {
+    return SizedBox(
       key: const ValueKey('card_media'),
-      elevation: 1,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildCardHeader(
-              t,
-              'Media Control',
-              Icons.music_note,
-              index,
-              total,
-            ),
-            const SizedBox(height: 16),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                IconButton.filledTonal(
-                  iconSize: 28,
-                  onPressed: () => _act(
-                    () => state.sendMedia(MediaAction.prev),
-                    'Previous track',
-                  ),
-                  icon: const Icon(Icons.skip_previous),
-                  tooltip: 'Previous track',
-                ),
-                IconButton.filled(
-                  iconSize: 36,
-                  onPressed: () => _act(
-                    () => state.sendMedia(MediaAction.playPause),
-                    'Play / Pause',
-                  ),
-                  icon: const Icon(Icons.play_arrow),
-                  tooltip: 'Play / Pause',
-                ),
-                IconButton.filledTonal(
-                  iconSize: 28,
-                  onPressed: () => _act(
-                    () => state.sendMedia(MediaAction.next),
-                    'Next track',
-                  ),
-                  icon: const Icon(Icons.skip_next),
-                  tooltip: 'Next track',
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            const Divider(),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                IconButton.filledTonal(
-                  onPressed: () => _act(
-                    () => state.sendMedia(MediaAction.mute),
-                    'Mute toggled',
-                  ),
-                  icon: Icon(
-                    _volume == 0 ? Icons.volume_off : Icons.volume_mute,
-                  ),
-                  tooltip: 'Mute / Unmute',
-                ),
-                Expanded(
-                  child: Slider(
-                    value: _volume.clamp(0.0, 100.0),
-                    min: 0,
-                    max: 100,
-                    divisions: 100,
-                    label: '${_volume.round()}%',
-                    onChanged: (val) {
-                      setState(() {
-                        _draggingVolume = true;
-                        _volume = val;
-                      });
-                    },
-                    onChangeEnd: (val) {
-                      _draggingVolume = false;
-                      state.setVolume(val.round());
-                    },
-                  ),
-                ),
-                SizedBox(
-                  width: 44,
-                  child: Text(
-                    '${_volume.round()}%',
-                    textAlign: TextAlign.end,
-                    style: t.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
+      height: 230,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            flex: 2,
+            child: BentoTile(
+              radius: 32,
+              child: Column(
+                children: [
+                  _sectionHeader(
+                    'Media',
+                    index,
+                    total,
+                    trailing: RoundIconButton(
+                      icon: _volume == 0 ? Icons.volume_off_rounded : Icons.volume_mute_rounded,
+                      tooltip: 'Mute / Unmute',
+                      size: 40,
+                      onPressed: () => _act(() => state.sendMedia(MediaAction.mute), 'Mute toggled'),
                     ),
                   ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildClipboardCard(
-    ThemeData t,
-    AppState state,
-    int index,
-    int total,
-  ) {
-    return Card(
-      key: const ValueKey('card_clipboard'),
-      elevation: 1,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildCardHeader(t, 'Clipboard', Icons.content_paste, index, total),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _pullClipboardFromPc,
-                    icon: const Icon(Icons.download),
-                    label: const Text('Pull from PC'),
+                  const Spacer(),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      RoundIconButton(
+                        icon: Icons.skip_previous_rounded,
+                        tooltip: 'Previous track',
+                        size: 48,
+                        iconSize: 24,
+                        onPressed: () => _act(() => state.sendMedia(MediaAction.prev), 'Previous track'),
+                      ),
+                      RoundIconButton(
+                        icon: Icons.play_arrow_rounded,
+                        tooltip: 'Play / Pause',
+                        size: 88,
+                        iconSize: 40,
+                        background: Bento.coral,
+                        foreground: Bento.onAccent,
+                        onPressed: () => _act(() => state.sendMedia(MediaAction.playPause), 'Play / Pause'),
+                      ),
+                      RoundIconButton(
+                        icon: Icons.skip_next_rounded,
+                        tooltip: 'Next track',
+                        size: 48,
+                        iconSize: 24,
+                        onPressed: () => _act(() => state.sendMedia(MediaAction.next), 'Next track'),
+                      ),
+                    ],
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _sendClipboardToPc,
-                    icon: const Icon(Icons.upload),
-                    label: const Text('Send to PC'),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.tonalIcon(
-                onPressed: _showOpenUrlDialog,
-                icon: const Icon(Icons.open_in_browser),
-                label: const Text('Open link on PC now'),
+                  const Spacer(),
+                  Text('Controls whatever is playing on the PC',
+                      textAlign: TextAlign.center, style: TextStyle(color: b.muted, fontSize: 12)),
+                ],
               ),
             ),
-            const SizedBox(height: 16),
-            const Divider(),
-            const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          ),
+          const SizedBox(width: 10),
+          Expanded(child: _VolumeTile(
+            value: _volume,
+            onChanged: (v) => setState(() {
+              _draggingVolume = true;
+              _volume = v;
+            }),
+            onChangeEnd: (v) {
+              _draggingVolume = false;
+              state.setVolume(v.round());
+            },
+          )),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSlidesSection(Bento b, AppState state, int index, int total) {
+    final knob = FilledButton.styleFrom(
+      backgroundColor: Bento.knob,
+      foregroundColor: Bento.onKnob,
+      minimumSize: const Size(0, 52),
+    );
+    return BentoTile(
+      key: const ValueKey('card_presentation'),
+      color: Bento.peri,
+      radius: 28,
+      padding: const EdgeInsets.fromLTRB(16, 8, 12, 12),
+      child: Column(
+        children: [
+          _sectionHeader(
+            'Slides',
+            index,
+            total,
+            color: Bento.onAccent,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  'Clipboard History',
-                  style: t.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
+                TextButton(
+                  style: TextButton.styleFrom(foregroundColor: Bento.onAccent),
+                  onPressed: () => _act(() => state.sendPresentation(PresentationAction.start), 'Start slideshow (F5)'),
+                  child: const Text('Start'),
                 ),
-                if (state.clipboardHistory.isNotEmpty)
-                  TextButton(
+                TextButton(
+                  style: TextButton.styleFrom(foregroundColor: Bento.onAccent),
+                  onPressed: () => _act(() => state.sendPresentation(PresentationAction.exit), 'Exit presentation (Esc)'),
+                  child: const Text('Exit'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  style: knob,
+                  onPressed: () => _act(() => state.sendPresentation(PresentationAction.prev), 'Previous slide'),
+                  icon: const Icon(Icons.chevron_left_rounded),
+                  label: const Text('Back'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: FilledButton.icon(
+                  style: knob,
+                  onPressed: () => _act(() => state.sendPresentation(PresentationAction.next), 'Next slide'),
+                  icon: const Icon(Icons.chevron_right_rounded),
+                  label: const Text('Next'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildClipboardSection(Bento b, AppState state, int index, int total) {
+    return BentoTile(
+      key: const ValueKey('card_clipboard'),
+      radius: 28,
+      padding: const EdgeInsets.fromLTRB(16, 8, 12, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionHeader(
+            'Clipboard',
+            index,
+            total,
+            trailing: state.clipboardHistory.isEmpty
+                ? null
+                : TextButton(
+                    style: TextButton.styleFrom(foregroundColor: b.muted),
                     onPressed: state.clearClipboardHistory,
                     child: const Text('Clear'),
                   ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            if (state.clipboardHistory.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Text(
-                  'No clipboard history yet. Pull or send clipboard text to view items here.',
-                  style: t.textTheme.bodySmall?.copyWith(
-                    color: t.colorScheme.onSurfaceVariant,
-                  ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(backgroundColor: Bento.mint, minimumSize: const Size(0, 48)),
+                  onPressed: _pullClipboardFromPc,
+                  icon: const Icon(Icons.download_rounded, size: 18),
+                  label: const Text('Pull from PC'),
                 ),
-              )
-            else
-              for (final item in state.clipboardHistory.take(15))
-                _buildClipboardHistoryTile(t, state, item),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(backgroundColor: Bento.butter, minimumSize: const Size(0, 48)),
+                  onPressed: _sendClipboardToPc,
+                  icon: const Icon(Icons.upload_rounded, size: 18),
+                  label: const Text('Send to PC'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(backgroundColor: b.tileAlt),
+              onPressed: _showOpenUrlDialog,
+              icon: const Icon(Icons.open_in_browser_rounded, size: 18),
+              label: const Text('Open link on PC now'),
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (state.clipboardHistory.isEmpty)
+            Text(
+              'No clipboard history yet. Pull or send clipboard text to see it here.',
+              style: TextStyle(color: b.muted, fontSize: 12),
+            )
+          else
+            for (final item in state.clipboardHistory.take(15)) _buildClipboardHistoryTile(b, state, item),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildClipboardHistoryTile(Bento b, AppState state, ClipboardItem item) {
+    final isPc = item.origin == ClipboardOrigin.pc;
+    final singleLine = item.text.replaceAll(RegExp(r'[\r\n\t]+'), ' ').trim();
+    final accent = isPc ? b.periText : b.mintText;
+    Widget action(IconData icon, String label, VoidCallback onTap) => TextButton.icon(
+          style: TextButton.styleFrom(
+            backgroundColor: b.tile,
+            minimumSize: const Size(0, 36),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+          ),
+          onPressed: onTap,
+          icon: Icon(icon, size: 14),
+          label: Text(label),
+        );
+
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.fromLTRB(12, 8, 4, 10),
+      decoration: BoxDecoration(color: b.tileAlt, borderRadius: BorderRadius.circular(20)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(isPc ? Icons.desktop_windows_rounded : Icons.smartphone_rounded, size: 14, color: accent),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(isPc ? 'From PC' : 'From phone',
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 11, color: accent)),
+              ),
+              IconButton(
+                icon: const Icon(Icons.close_rounded, size: 16),
+                visualDensity: VisualDensity.compact,
+                tooltip: 'Delete',
+                onPressed: () => state.removeClipboardItem(item.id),
+              ),
+            ],
+          ),
+          InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: () => _showFullClipboardDialog(item),
+            child: Padding(
+              padding: const EdgeInsets.only(right: 8, bottom: 8),
+              child: Text(singleLine, maxLines: 2, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+            ),
+          ),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              action(Icons.upload_rounded, 'Send to PC', () => _act(() => state.pushClipboard(item.text), 'Sent to PC')),
+              action(Icons.copy_rounded, 'Copy', () {
+                Clipboard.setData(ClipboardData(text: item.text));
+                _toast('Copied to phone clipboard');
+              }),
+              action(Icons.open_in_browser_rounded, 'Open on PC', () => _act(() => state.openLinkNow(item.text), 'Opened on PC')),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPower(Bento b, AppState state) {
+    final status = state.lastStatus;
+    if (status == null) return const SizedBox.shrink();
+    Widget pill(IconData icon, String label, VoidCallback onTap, {Color? bg}) => Expanded(
+          child: FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: bg ?? b.tile,
+              foregroundColor: bg == null ? b.text : Bento.onAccent,
+              minimumSize: const Size(0, 56),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+            ),
+            onPressed: _busy ? null : onTap,
+            icon: Icon(icon, size: 18),
+            label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+        );
+    return Column(
+      children: [
+        Row(
+          children: [
+            pill(Icons.lock_outline_rounded, 'Lock', () => _act(() => state.sendPower(PowerAction.lock), 'PC locked')),
+            const SizedBox(width: 8),
+            pill(Icons.bedtime_outlined, 'Sleep', () => _act(() => state.sendPower(PowerAction.sleep), 'Sleep requested')),
+            const SizedBox(width: 8),
+            pill(Icons.timer_outlined, 'Off 30m', _confirmShutdown, bg: Bento.butter),
           ],
         ),
-      ),
+        if (status.shutdown.active) ...[
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: b.dangerBg, foregroundColor: b.danger),
+              onPressed: _busy
+                  ? null
+                  : () => _act(() => state.sendPower(PowerAction.cancelShutdown), 'Shutdown cancelled'),
+              icon: const Icon(Icons.cancel_outlined),
+              label: Text('Cancel shutdown (${status.shutdown.remainingSeconds ~/ 60}m left)'),
+            ),
+          ),
+        ],
+      ],
     );
   }
 
@@ -520,338 +604,6 @@ class _RemoteScreenState extends State<RemoteScreen> {
     );
   }
 
-  Widget _buildClipboardHistoryTile(
-    ThemeData t,
-    AppState state,
-    ClipboardItem item,
-  ) {
-    final isPc = item.origin == ClipboardOrigin.pc;
-    final singleLine = item.text.replaceAll(RegExp(r'[\r\n\t]+'), ' ').trim();
-    final isTruncated = singleLine.length > 55;
-    final snippet = isTruncated
-        ? '${singleLine.substring(0, 55)}…'
-        : singleLine;
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: t.colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: t.colorScheme.outlineVariant.withValues(alpha: 0.5),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                children: [
-                  Icon(
-                    isPc ? Icons.desktop_windows : Icons.smartphone,
-                    size: 14,
-                    color: isPc
-                        ? t.colorScheme.primary
-                        : t.colorScheme.tertiary,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    isPc ? 'From PC' : 'From Phone',
-                    style: t.textTheme.labelSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: isPc
-                          ? t.colorScheme.primary
-                          : t.colorScheme.tertiary,
-                    ),
-                  ),
-                ],
-              ),
-              IconButton(
-                icon: const Icon(Icons.close, size: 16),
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(),
-                tooltip: 'Delete',
-                onPressed: () => state.removeClipboardItem(item.id),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          InkWell(
-            borderRadius: BorderRadius.circular(4),
-            onTap: () => _showFullClipboardDialog(item),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      snippet,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                  if (isTruncated)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 4),
-                      child: Text(
-                        'view',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: t.colorScheme.primary,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            children: [
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                ),
-                icon: const Icon(Icons.upload, size: 14),
-                label: const Text('Send to PC', style: TextStyle(fontSize: 12)),
-                onPressed: () =>
-                    _act(() => state.pushClipboard(item.text), 'Sent to PC'),
-              ),
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                ),
-                icon: const Icon(Icons.copy, size: 14),
-                label: const Text(
-                  'Copy to Phone',
-                  style: TextStyle(fontSize: 12),
-                ),
-                onPressed: () {
-                  Clipboard.setData(ClipboardData(text: item.text));
-                  _toast('Copied to phone clipboard');
-                },
-              ),
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                ),
-                icon: const Icon(Icons.open_in_browser, size: 14),
-                label: const Text(
-                  'Open link on PC',
-                  style: TextStyle(fontSize: 12),
-                ),
-                onPressed: () =>
-                    _act(() => state.openLinkNow(item.text), 'Opened on PC'),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPcStatusCard(ThemeData t, AppState state) {
-    final status = state.lastStatus;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  Icons.monitor_heart_outlined,
-                  color: t.colorScheme.primary,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'PC status',
-                    style: t.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Refresh PC status',
-                  onPressed: _refreshStatus,
-                  icon: const Icon(Icons.refresh),
-                ),
-              ],
-            ),
-            if (status == null) ...[
-              Text(
-                state.conn == Conn.unreachable
-                    ? 'PC not found on this network. Tandem will keep searching for the paired PC.'
-                    : 'Checking the selected PC…',
-                style: t.textTheme.bodySmall?.copyWith(
-                  color: t.colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: _refreshStatus,
-                icon: const Icon(Icons.refresh),
-                label: const Text('Check now'),
-              ),
-            ] else ...[
-              _statusMetric(
-                t,
-                Icons.battery_charging_full,
-                'Battery',
-                status.battery.hasBattery
-                    ? '${status.battery.percent}%${status.battery.isCharging ? ' · charging' : ''}'
-                    : 'Not available',
-              ),
-              _statusMetric(
-                t,
-                Icons.storage_outlined,
-                'Storage',
-                '${fmtSize(status.disk.freeBytes)} free of ${fmtSize(status.disk.totalBytes)}',
-              ),
-              if (status.disk.totalBytes > 0) ...[
-                Padding(
-                  padding: const EdgeInsets.only(left: 34, right: 4, bottom: 8),
-                  child: LinearProgressIndicator(
-                    value: status.disk.percentUsed / 100,
-                  ),
-                ),
-              ],
-              _statusMetric(
-                t,
-                Icons.memory,
-                'CPU',
-                status.cpuPercent == null
-                    ? 'Measuring…'
-                    : '${status.cpuPercent!.round()}%',
-              ),
-              _statusMetric(
-                t,
-                Icons.sd_storage_outlined,
-                'RAM',
-                status.ramUsedBytes == null || status.ramTotalBytes == null
-                    ? 'Not available'
-                    : '${fmtSize(status.ramUsedBytes)} used of ${fmtSize(status.ramTotalBytes)}',
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Power actions',
-                style: t.textTheme.labelLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _busy
-                          ? null
-                          : () => _act(
-                              () => state.sendPower(PowerAction.lock),
-                              'PC locked',
-                            ),
-                      icon: const Icon(Icons.lock_outline),
-                      label: const Text('Lock'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _busy
-                          ? null
-                          : () => _act(
-                              () => state.sendPower(PowerAction.sleep),
-                              'Sleep requested',
-                            ),
-                      icon: const Icon(Icons.bedtime_outlined),
-                      label: const Text('Sleep'),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: t.colorScheme.error,
-                  ),
-                  onPressed: _busy ? null : _confirmShutdown,
-                  icon: const Icon(Icons.timer_outlined),
-                  label: const Text('Shut down in 30 minutes'),
-                ),
-              ),
-              if (status.shutdown.active) ...[
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.tonalIcon(
-                    onPressed: _busy
-                        ? null
-                        : () => _act(
-                            () => state.sendPower(PowerAction.cancelShutdown),
-                            'Shutdown cancelled',
-                          ),
-                    icon: const Icon(Icons.cancel_outlined),
-                    label: Text(
-                      'Cancel shutdown (${status.shutdown.remainingSeconds ~/ 60}m remaining)',
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _statusMetric(
-    ThemeData t,
-    IconData icon,
-    String label,
-    String value,
-  ) => Padding(
-    padding: const EdgeInsets.only(bottom: 10),
-    child: Row(
-      children: [
-        Icon(icon, size: 19, color: t.colorScheme.primary),
-        const SizedBox(width: 10),
-        SizedBox(width: 95, child: Text(label, style: t.textTheme.bodyMedium)),
-        Expanded(
-          child: Text(
-            value,
-            textAlign: TextAlign.end,
-            style: t.textTheme.bodySmall,
-          ),
-        ),
-      ],
-    ),
-  );
-
   Future<void> _confirmShutdown() async {
     final confirm = await showDialog<bool>(
       context: context,
@@ -883,86 +635,125 @@ class _RemoteScreenState extends State<RemoteScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context);
+    final b = Bento.of(context);
     final state = AppScope.of(context);
-    final cardOrder = state.remoteCardOrder
-        .where((key) => key != 'power')
-        .toList();
+    final cardOrder = state.remoteCardOrder.where((key) => key != 'power').toList();
 
-    final cards = <Widget>[];
+    final sections = <Widget>[];
     for (int i = 0; i < cardOrder.length; i++) {
-      final key = cardOrder[i];
-      switch (key) {
+      switch (cardOrder[i]) {
         case 'presentation':
-          cards.add(_buildPresentationCard(t, state, i, cardOrder.length));
-          break;
+          sections.add(_buildSlidesSection(b, state, i, cardOrder.length));
         case 'media':
-          cards.add(_buildMediaCard(t, state, i, cardOrder.length));
-          break;
+          sections.add(_buildMediaSection(b, state, i, cardOrder.length));
         case 'clipboard':
-          cards.add(_buildClipboardCard(t, state, i, cardOrder.length));
-          break;
+          sections.add(_buildClipboardSection(b, state, i, cardOrder.length));
       }
     }
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('PC'),
-        actions: [
-          IconButton(
-            icon: Icon(_isReordering ? Icons.check : Icons.tune),
-            tooltip: _isReordering ? 'Done reordering' : 'Reorder cards',
-            onPressed: () => setState(() => _isReordering = !_isReordering),
+    return SafeArea(
+      bottom: false,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, kNavClearance),
+        children: [
+          ScreenHeader(
+            eyebrow: state.pairing?.pcName ?? 'No PC paired',
+            title: 'Remote',
+            actions: [
+              RoundIconButton(
+                icon: _isReordering ? Icons.check_rounded : Icons.swap_vert_rounded,
+                tooltip: _isReordering ? 'Done reordering' : 'Reorder sections',
+                background: _isReordering ? Bento.mint : b.tile,
+                foreground: _isReordering ? Bento.onAccent : null,
+                onPressed: () => setState(() => _isReordering = !_isReordering),
+              ),
+              RoundIconButton(
+                icon: Icons.refresh_rounded,
+                tooltip: 'Refresh status',
+                background: b.tile,
+                onPressed: () => _act(_refreshStatus, 'Status refreshed'),
+              ),
+            ],
           ),
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Refresh Status',
-            onPressed: () => _act(_refreshStatus, 'Status refreshed'),
-          ),
+          const SizedBox(height: 16),
+          _buildVitals(b, state),
+          if (_isReordering) ...[
+            const SizedBox(height: 12),
+            Text('Use the arrows on each section to reorder them.',
+                style: TextStyle(color: b.muted, fontWeight: FontWeight.w600)),
+          ],
+          for (final section in sections) ...[const SizedBox(height: 12), section],
+          const SizedBox(height: 12),
+          _buildPower(b, state),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        children: [
-          _buildPcStatusCard(t, state),
-          const SizedBox(height: 12),
+    );
+  }
+}
 
-          if (_isReordering) ...[
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              margin: const EdgeInsets.only(bottom: 12),
-              decoration: BoxDecoration(
-                color: t.colorScheme.secondaryContainer,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Row(
+/// Tall volume tile: drag up or down, or tap a level.
+class _VolumeTile extends StatelessWidget {
+  const _VolumeTile({required this.value, required this.onChanged, required this.onChangeEnd});
+
+  final double value;
+  final ValueChanged<double> onChanged;
+  final ValueChanged<double> onChangeEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    final b = Bento.of(context);
+    final v = value.clamp(0.0, 100.0);
+    return LayoutBuilder(
+      builder: (context, box) {
+        double at(double dy) => ((1 - dy / box.maxHeight) * 100).clamp(0.0, 100.0);
+        return Semantics(
+          label: 'PC volume',
+          value: '${v.round()}%',
+          increasedValue: '${(v + 10).clamp(0, 100).round()}%',
+          decreasedValue: '${(v - 10).clamp(0, 100).round()}%',
+          onIncrease: () => onChangeEnd((v + 10).clamp(0, 100)),
+          onDecrease: () => onChangeEnd((v - 10).clamp(0, 100)),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onVerticalDragUpdate: (d) => onChanged(at(d.localPosition.dy)),
+            onVerticalDragEnd: (_) => onChangeEnd(v),
+            onTapUp: (d) => onChangeEnd(at(d.localPosition.dy)),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(32),
+              child: Stack(
                 children: [
-                  Icon(
-                    Icons.swap_vert,
-                    color: t.colorScheme.onSecondaryContainer,
+                  Positioned.fill(child: ColoredBox(color: b.tileAlt)),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: box.maxHeight * v / 100,
+                    child: const ColoredBox(color: Bento.peri),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Use up/down arrows on cards to reorder them.',
-                      style: t.textTheme.bodySmall?.copyWith(
-                        color: t.colorScheme.onSecondaryContainer,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
+                  Positioned(
+                    top: 14,
+                    left: 0,
+                    right: 0,
+                    child: Text('Vol', textAlign: TextAlign.center,
+                        style: TextStyle(color: b.text, fontWeight: FontWeight.w800, fontSize: 13)),
                   ),
-                  TextButton(
-                    onPressed: () => setState(() => _isReordering = false),
-                    child: const Text('Done'),
+                  Positioned(
+                    bottom: 14,
+                    left: 0,
+                    right: 0,
+                    child: Text('${v.round()}', textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: v > 12 ? Bento.onAccent : b.text,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 24,
+                        )),
                   ),
                 ],
               ),
             ),
-          ],
-
-          for (final card in cards) ...[card, const SizedBox(height: 12)],
-        ],
-      ),
+          ),
+        );
+      },
     );
   }
 }

@@ -7,6 +7,7 @@ import 'background.dart';
 import 'screens/home_shell.dart';
 import 'screens/pair_screen.dart';
 import 'share_intake.dart';
+import 'theme.dart';
 
 final navKey = GlobalKey<NavigatorState>();
 
@@ -30,8 +31,6 @@ class TandemApp extends StatefulWidget {
 }
 
 class _TandemAppState extends State<TandemApp> with WidgetsBindingObserver {
-  static const _seed = Color(0xFF0F6E6E);
-
   @override
   void initState() {
     super.initState();
@@ -59,8 +58,10 @@ class _TandemAppState extends State<TandemApp> with WidgetsBindingObserver {
         navigatorKey: navKey,
         title: 'Tandem',
         debugShowCheckedModeBanner: false,
-        theme: ThemeData(colorSchemeSeed: _seed, useMaterial3: true),
-        darkTheme: ThemeData(colorSchemeSeed: _seed, brightness: Brightness.dark, useMaterial3: true),
+        // Daylight bento in light mode, Midnight bento in dark mode.
+        theme: buildTandemTheme(Brightness.light),
+        darkTheme: buildTandemTheme(Brightness.dark),
+        themeMode: ThemeMode.system,
         home: ListenableBuilder(
           listenable: widget.state,
           builder: (_, _) => widget.state.pairing == null ? const PairScreen() : const HomeShell(),
